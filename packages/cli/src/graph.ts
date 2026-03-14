@@ -155,6 +155,25 @@ export const heatmapThemes: Record<HeatmapThemeId, HeatmapTheme> = {
       ],
     },
   },
+  openclaw: {
+    title: "OpenClaw",
+    colors: {
+      light: [
+        "#f0fdfa", // teal-50
+        "#99f6e4", // teal-200
+        "#5eead4", // teal-300
+        "#14b8a6", // teal-500
+        "#0f766e", // teal-700
+      ],
+      dark: [
+        "#042f2e", // teal-950
+        "#115e59", // teal-800
+        "#0d9488", // teal-600
+        "#2dd4bf", // teal-400
+        "#99f6e4", // teal-200
+      ],
+    },
+  },
   pi: {
     title: "Pi Coding Agent",
     colors: {
@@ -175,7 +194,7 @@ export const heatmapThemes: Record<HeatmapThemeId, HeatmapTheme> = {
     },
   },
   all: {
-    title: "Codex / Claude Code / Cursor / Open Code / Pi Coding Agent",
+    title: "Codex / Claude Code / Cursor / Open Code / OpenClaw / Pi Coding Agent",
     titleCaption: "Total usage from",
     colors: {
       light: [

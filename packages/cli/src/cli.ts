@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import ora, { type Ora } from "ora";
@@ -19,9 +19,11 @@ import {
   providerIds,
   providerStatusLabel,
 } from "./providers";
+import { mergeUsageSummaries } from "./lib/utils";
 
 type OutputFormat = "png" | "svg" | "json";
 interface CliArgValues {
+  import?: string[];
   output?: string;
   format?: string;
   help: boolean;
@@ -31,6 +33,7 @@ interface CliArgValues {
   codex: boolean;
   cursor: boolean;
   opencode: boolean;
+  openclaw: boolean;
   pi: boolean;
 }
 
@@ -44,14 +47,16 @@ const HELP_TEXT = `slopmeter
 Generate rolling 1-year usage heatmap image(s) (today is the latest day).
 
 Usage:
-  slopmeter [--all] [--claude] [--codex] [--cursor] [--opencode] [--pi] [--dark] [--format png|svg|json] [--output ./heatmap-last-year.png]
+  slopmeter [--all] [--claude] [--codex] [--cursor] [--opencode] [--openclaw] [--pi] [--dark] [--format png|svg|json] [--output ./heatmap-last-year.png]
 
 Options:
+  --import <file>             Import a JSON export file (repeatable, merged with local data)
   --all                       Render one merged graph for all providers
   --claude                    Render Claude Code graph
   --codex                     Render Codex graph
   --cursor                    Render Cursor graph
   --opencode                  Render Open Code graph
+  --openclaw                  Render OpenClaw graph
   --pi                        Render Pi Coding Agent graph
   --dark                      Render with the dark theme
   -f, --format                Output format: png, svg, or json (default: png)
@@ -67,6 +72,7 @@ function validateArgs(values: unknown): asserts values is CliArgValues {
   ow(
     values,
     ow.object.exactShape({
+      import: ow.optional.array.ofType(ow.string.nonEmpty),
       output: ow.optional.string.nonEmpty,
       format: ow.optional.string.nonEmpty,
       help: ow.boolean,
@@ -76,6 +82,7 @@ function validateArgs(values: unknown): asserts values is CliArgValues {
       codex: ow.boolean,
       cursor: ow.boolean,
       opencode: ow.boolean,
+      openclaw: ow.boolean,
       pi: ow.boolean,
     }),
   );
@@ -171,6 +178,58 @@ function printProviderAvailability(
   }
 }
 
+function loadImportedJson(filePaths: string[]): JsonExportPayload[] {
+  return filePaths.map((filePath) => {
+    const content = readFileSync(resolve(filePath), "utf8");
+    return JSON.parse(content) as JsonExportPayload;
+  });
+}
+
+function jsonSummaryToUsageSummary(json: JsonUsageSummary): UsageSummary {
+  return {
+    provider: json.provider,
+    insights: json.insights,
+    daily: json.daily.map((row) => ({
+      date: new Date(`${row.date}T00:00:00`),
+      input: row.input,
+      output: row.output,
+      cache: row.cache,
+      total: row.total,
+      displayValue: row.displayValue,
+      breakdown: row.breakdown,
+    })),
+  };
+}
+
+function mergeImportedData(
+  rowsByProvider: Record<ProviderId, UsageSummary | null>,
+  imports: JsonExportPayload[],
+  end: Date,
+) {
+  for (const payload of imports) {
+    for (const jsonProvider of payload.providers) {
+      const pid = jsonProvider.provider as ProviderId;
+
+      if (!providerIds.includes(pid)) {
+        continue;
+      }
+
+      const imported = jsonSummaryToUsageSummary(jsonProvider);
+      const existing = rowsByProvider[pid];
+
+      if (existing) {
+        rowsByProvider[pid] = mergeUsageSummaries(
+          pid,
+          [existing, imported],
+          end,
+        );
+      } else {
+        rowsByProvider[pid] = imported;
+      }
+    }
+  }
+}
+
 function getRequestedProviders(values: CliArgValues) {
   return providerIds.filter((id) => values[id]);
 }
@@ -191,7 +250,7 @@ function getOutputProviders(
 
   if (!merged) {
     throw new Error(
-      "No usage data found for Claude Code, Codex, Cursor, Open Code, or Pi Coding Agent.",
+      "No usage data found for Claude Code, Codex, Cursor, Open Code, OpenClaw, or Pi Coding Agent.",
     );
   }
 
@@ -226,7 +285,7 @@ function selectProvidersToRender(
 
   if (providersToRender.length === 0) {
     throw new Error(
-      "No usage data found for Claude Code, Codex, Cursor, Open Code, or Pi Coding Agent.",
+      "No usage data found for Claude Code, Codex, Cursor, Open Code, OpenClaw, or Pi Coding Agent.",
     );
   }
 
@@ -262,6 +321,7 @@ async function main() {
 
   const parsed = parseArgs({
     options: {
+      import: { type: "string", multiple: true },
       output: { type: "string", short: "o" },
       format: { type: "string", short: "f" },
       help: { type: "boolean", short: "h", default: false },
@@ -271,6 +331,7 @@ async function main() {
       codex: { type: "boolean", default: false },
       cursor: { type: "boolean", default: false },
       opencode: { type: "boolean", default: false },
+      openclaw: { type: "boolean", default: false },
       pi: { type: "boolean", default: false },
     },
     allowPositionals: false,
@@ -305,6 +366,12 @@ async function main() {
       end,
       requestedProviders,
     });
+
+    if (values.import?.length) {
+      const imports = loadImportedJson(values.import);
+
+      mergeImportedData(rowsByProvider, imports, end);
+    }
 
     spinner.stop();
 

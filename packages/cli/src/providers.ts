@@ -8,6 +8,7 @@ import {
   type ProviderId,
 } from "./lib/interfaces";
 import { loadOpenCodeRows } from "./lib/open-code";
+import { loadOpenClawRows } from "./lib/openclaw";
 import { loadPiRows } from "./lib/pi";
 import { hasUsage, mergeUsageSummaries } from "./lib/utils";
 
@@ -52,6 +53,7 @@ export async function aggregateUsage({
     codex: null,
     cursor: null,
     opencode: null,
+    openclaw: null,
     pi: null,
   };
   const warnings: string[] = [];
@@ -66,7 +68,9 @@ export async function aggregateUsage({
             ? await loadCursorRows(start, end)
             : provider === "opencode"
               ? await loadOpenCodeRows(start, end)
-              : await loadPiRows(start, end);
+              : provider === "openclaw"
+                ? await loadOpenClawRows(start, end)
+                : await loadPiRows(start, end);
 
     rowsByProvider[provider] = hasUsage(summary) ? summary : null;
   }
